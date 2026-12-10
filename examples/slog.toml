@@ -1,0 +1,55 @@
+version = 1
+
+[root]
+minimum = "info"
+emitters = ["diagnostics"]
+
+[scopes."compiler.parser"]
+minimum = "debug"
+emitters = ["diagnostics", "background"]
+
+[scopes."build.progress"]
+emitters = ["progress"]
+
+[layouts.human]
+type = "text"
+pattern = "{level} {scope} {context.trace_id} {text}"
+
+[layouts.structured]
+type = "json_lines"
+context_keys = ["trace_id", "span_id"]
+
+[sinks.out]
+type = "console"
+stream = "stdout"
+
+[sinks.err]
+type = "console"
+stream = "stderr"
+
+[sinks.files]
+type = "rolling_file"
+path = "logs/compiler.jsonl"
+max_bytes = 10485760
+backups = 5
+
+[emitters.diagnostics]
+type = "writer"
+layout = "human"
+sink = "err"
+
+[emitters.progress]
+type = "writer"
+layout = "human"
+sink = "out"
+
+[emitters.journal]
+type = "writer"
+layout = "structured"
+sink = "files"
+
+[emitters.background]
+type = "async"
+inner = "journal"
+capacity = 1024
+overflow = "drop_newest"

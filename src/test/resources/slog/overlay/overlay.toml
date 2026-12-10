@@ -1,0 +1,4 @@
+version = 1
+
+[scopes."compiler.parser"]
+minimum = "warn"

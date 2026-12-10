@@ -1,0 +1,30 @@
+= slog-slog design
+
+Applications obtain a `TLogger` from the backend and pass it to their libraries. `Slog.Log` implements a synchronous stderr logger. The configurable backend exposes registration and startup through `Slog.Config`. It builds a routing table and output objects once per runtime. A second runtime can use a different file and has its own lifecycle.
+
+== Automatic startup
+
+`Slog.Log` registers its factory with `Slog.Api` during unit initialization. `Slog.Config` links the same unit, so importing both registers the backend once. Only the accepted provider reads the environment and opens destinations. A configured default retains its runtime through normal unit finalization so queued records can drain. Manually started runtimes have independent ownership and shutdown.
+
+== Configuration and activation
+
+. The registry snapshots named contributors under a lock and calls each outside the lock. A collector records each callback's definitions and origin. The TOML reader converts a version 1 file into the same representation after checking field names and types.
+. The resolver combines contributions, rejecting duplicate code definitions and conflicting assignments to the same scope field. It applies the file layer last. Layouts, sinks and emitters replace a same-named definition as a whole. Each scope's minimum and emitter list merge separately.
+. Resolution checks referenced names, the root route, queue capacities, cycles and conflicting reachable rolling-file paths. It builds routes with inherited minimum and emitter lists, indexed by scope name. A lookup for an unconfigured descendant walks toward the nearest configured dotted ancestor.
+. Activation checks text patterns before opening files or starting workers. It opens reachable sinks and constructs emitters in dependency order, so an async emitter has its inner destination ready. On failure it stops queues already created and closes opened sinks before returning an error.
+
+The model and resolver can be exercised without opening files. The factory in `Slog.Start` gives the activation suite controlled failures for verifying partial startup. link:../src/main/pascal/slog.resolve.pas[Resolution] and link:../src/main/pascal/slog.start.pas[activation]
+
+== Delivery and ownership
+
+The configured logger admits a handle when its runtime is open, its level meets the scope minimum and the route has destinations. The API evaluates suppliers and captures the timestamp, exception and context on the producer. Dispatch uses the record's scope to deliver to each selected emitter in order. If a destination throws, dispatch attempts the remaining destinations and rethrows the first failure.
+
+A writer renders the record once for its sink. Text layouts compile tokens at startup. JSON Lines layouts serialize selected context keys from the captured snapshot. Console sinks for the same stream share a serialization lock within the runtime. Each rolling sink serializes append, rotation and pruning, measures UTF-8 bytes including the line ending, and continues the archive sequence discovered on disk.
+
+An async emitter queues copies of records in a bounded ring. Its worker delivers them in order to the inner emitter. Accepted and completed sequence numbers give flush a boundary to wait for. A full queue either blocks producers or counts a dropped incoming record. If the worker fails, the queue saves the fault and lost-record count and wakes waiters. The caller can observe that failure through an explicit runtime operation. link:../src/main/pascal/slog.async.pas[Queue implementation]
+
+== Flush and shutdown
+
+Flush briefly fences new dispatches and waits for active dispatches before capturing queue boundaries. It then admits new dispatches while it drains through those boundaries. For nested queues it waits on upstream work before capturing the downstream completion boundary, then flushes the sinks.
+
+Shutdown closes admission, waits for in-flight dispatches, drains and joins queues from outer to inner, and flushes and closes the sinks. Flush and shutdown are serialized. A retained logger consults the closed runtime and rejects new handles. An already admitted handle can still evaluate its supplier, but dispatch to the closed runtime produces no output. Repeated shutdown is safe. Explicit shutdown propagates the first failure after attempting cleanup. link:../src/main/pascal/slog.runtime.pas[Runtime implementation]

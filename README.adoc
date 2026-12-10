@@ -1,0 +1,7 @@
+= slog-slog
+
+`slog-slog` delivers Blaise log records to standard streams and rolling files. Use `Slog.Log.TConsoleLogger` for a single stderr logger, or start a runtime through `Slog.Config` to route named scopes to text and JSON Lines destinations. Importing either backend entry point also registers the process default. Obtain it with `Slog.Api.DefaultLogger()`. Startup checks `SLOGGER_FILE` first, then `slogger.toml` in the working directory when the variable is unset or empty. Both entry points present the `Slog.Api.TLogger` interface to application code.
+
+* link:docs/userguide.adoc[User guide] — build the backend, run a configured application, select destinations and drain pending output.
+* link:docs/design.adoc[Design] — configuration resolution, event delivery, concurrency and shutdown.
+* link:examples/slog.toml[Complete configuration] — console progress, stderr diagnostics and an asynchronous rolling JSON Lines file.
