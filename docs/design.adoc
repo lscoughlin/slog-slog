@@ -1,10 +1,12 @@
 = slog-slog design
 
-Applications obtain a `TLogger` from the backend and pass it to their libraries. `Slog.Log` implements a synchronous stderr logger. The configurable backend exposes registration and startup through `Slog.Config`. It builds a routing table and output objects once per runtime. A second runtime can use a different file and has its own lifecycle.
+Applications obtain a `TLogger` from the backend and pass it to their libraries. `Slog.Log` implements a synchronous stderr logger. The configurable backend exposes registration and startup through `Slog.Config`. It builds a routing table and output objects once per configured factory. A second factory can use a different file and has its own lifecycle.
 
 == Automatic startup
 
-`Slog.Log` registers its factory with `Slog.Api` during unit initialization. `Slog.Config` links the same unit, so importing both registers the backend once. Only the accepted provider reads the environment and opens destinations. A configured default retains its runtime through normal unit finalization so queued records can drain. Manually started runtimes have independent ownership and shutdown.
+`Slog.Log` calls `TLogFactory.RegisterProvider('slog-slog', @CreateDefaultFactory)` during unit initialization. Importing `Slog.Config` also links this unit. Only the winning callback runs. A conflict writes an error naming both providers to stderr. The callback first checks `SLOGGER_FILE`. If it is unset or empty, it looks for `slogger.toml` in the working directory. With no implicit file it returns an info-level stderr factory. An unreadable or invalid selected file produces a diagnostic and the same fallback.
+
+The API retains the factory returned by this callback. `DefaultLogger(Name)` obtains a logger through it, and `TLogFactory.Current()` exposes its lifecycle operations. A configured default drains queued records on normal process exit. `StartSlog` and `StartSlogFromToml` each return a separate `TLogFactory` with independent resources and shutdown.
 
 == Configuration and activation
 
@@ -17,11 +19,11 @@ The model and resolver can be exercised without opening files. The factory in `S
 
 == Delivery and ownership
 
-The configured logger admits a handle when its runtime is open, its level meets the scope minimum and the route has destinations. The API evaluates suppliers and captures the timestamp, exception and context on the producer. Dispatch uses the record's scope to deliver to each selected emitter in order. If a destination throws, dispatch attempts the remaining destinations and rethrows the first failure.
+The configured factory retains one root logger. Each named logger binds its name at construction and shares the runtime state. A logger admits a handle when its runtime is open, its level meets the scope minimum and the route has destinations. The API evaluates suppliers and captures the timestamp, exception and context on the producer. Dispatch uses the record's scope to deliver to each selected emitter in order. If a destination throws, dispatch attempts the remaining destinations and rethrows the first failure.
 
-A writer renders the record once for its sink. Text layouts compile tokens at startup. JSON Lines layouts serialize selected context keys from the captured snapshot. Console sinks for the same stream share a serialization lock within the runtime. Each rolling sink serializes append, rotation and pruning, measures UTF-8 bytes including the line ending, and continues the archive sequence discovered on disk.
+A writer renders the record once for its sink. Text layouts compile tokens at startup. JSON Lines layouts serialize selected context keys from the captured snapshot. Console sinks for the same stream share a serialization lock within each configured factory. Each rolling sink serializes append, rotation and pruning, measures UTF-8 bytes including the line ending, and continues the archive sequence discovered on disk.
 
-An async emitter queues copies of records in a bounded ring. Its worker delivers them in order to the inner emitter. Accepted and completed sequence numbers give flush a boundary to wait for. A full queue either blocks producers or counts a dropped incoming record. If the worker fails, the queue saves the fault and lost-record count and wakes waiters. The caller can observe that failure through an explicit runtime operation. link:../src/main/pascal/slog.async.pas[Queue implementation]
+An async emitter queues copies of records in a bounded ring. Its worker delivers them in order to the inner emitter. Accepted and completed sequence numbers give flush a boundary to wait for. A full queue either blocks producers or counts a dropped incoming record. If the worker fails, the queue saves the fault and lost-record count and wakes waiters. The caller can observe that failure through an explicit flush or shutdown. link:../src/main/pascal/slog.async.pas[Queue implementation]
 
 == Flush and shutdown
 

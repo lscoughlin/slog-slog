@@ -14,41 +14,58 @@ type
     function IsEnabled(Level: TLogLevel): Boolean; override;
     procedure Emit(const Entry: TLogRecord); override;
   public
-    constructor Create(Minimum: TLogLevel);
+    constructor Create(const AName: string; Minimum: TLogLevel);
   end;
 
 implementation
 
-uses SysUtils, Slog.Contracts, Slog.Start;
+uses SysUtils, Slog.Start;
 
-var
-  StartupRuntime: TSlogRuntime;
+type
+  TConsoleLogFactory = class(TLogFactory)
+  private
+    FRoot: TLogger;
+  public
+    constructor Create();
+    function Logger(const Name: string = ''): TLogger; override;
+  end;
 
-function CreateDefaultLogger(): TLogger;
+constructor TConsoleLogFactory.Create();
+begin
+  FRoot := TConsoleLogger.Create('', llInfo);
+end;
+
+function TConsoleLogFactory.Logger(const Name: string): TLogger;
+begin
+  if Name = '' then Exit(FRoot);
+  Result := TConsoleLogger.Create(Name, llInfo);
+end;
+
+function CreateDefaultFactory(): TLogFactory;
 var FileName: string;
 begin
   FileName := GetEnvironmentVariable('SLOGGER_FILE');
   if FileName = '' then
   begin
     FileName := 'slogger.toml';
-    if not FileExists(FileName) then Exit(TConsoleLogger.Create(llInfo));
+    if not FileExists(FileName) then Exit(TConsoleLogFactory.Create());
   end;
   try
     FileName := ExpandFileName(FileName);
-    StartupRuntime := BuildRuntime(ExtractFileDir(FileName), FileName);
-    Result := StartupRuntime.Logger();
+    Result := BuildLogFactory(ExtractFileDir(FileName), FileName);
   except
     on E: Exception do
     begin
       WriteLn(StdErr, 'slog-slog: cannot configure default logger from ', FileName,
         ': ', E.Message, '. Using the info-level console logger.');
-      Result := TConsoleLogger.Create(llInfo);
+      Result := TConsoleLogFactory.Create();
     end;
   end;
 end;
 
-constructor TConsoleLogger.Create(Minimum: TLogLevel);
+constructor TConsoleLogger.Create(const AName: string; Minimum: TLogLevel);
 begin
+  inherited Create(AName);
   FMinimum := Minimum;
 end;
 
@@ -71,6 +88,6 @@ begin
 end;
 
 initialization
-  RegisterDefaultLogProvider('slog-slog', @CreateDefaultLogger);
+  TLogFactory.RegisterProvider('slog-slog', @CreateDefaultFactory);
 
 end.

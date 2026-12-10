@@ -2,14 +2,15 @@
 unit App.Provider;
 interface
 uses Slog.Api;
-function FixtureLogger(): TLogger;
 implementation
 type
   TFixtureLogger = class(TLogger)
     function IsEnabled(Level: TLogLevel): Boolean; override;
     procedure Emit(const Entry: TLogRecord); override;
   end;
-var Logger: TLogger;
+  TFixtureFactory = class(TLogFactory)
+    function Logger(const Name: string): TLogger; override;
+  end;
 function TFixtureLogger.IsEnabled(Level: TLogLevel): Boolean;
 begin
   Result := True;
@@ -18,11 +19,14 @@ procedure TFixtureLogger.Emit(const Entry: TLogRecord);
 begin
   WriteLn('first provider: ', Entry.Text);
 end;
-function FixtureLogger(): TLogger;
+function TFixtureFactory.Logger(const Name: string): TLogger;
 begin
-  Result := Logger;
+  Result := TFixtureLogger.Create(Name);
+end;
+function CreateFixtureFactory(): TLogFactory;
+begin
+  Result := TFixtureFactory.Create();
 end;
 initialization
-  Logger := TFixtureLogger.Create();
-  RegisterDefaultLogProvider('fixture', @FixtureLogger);
+  TLogFactory.RegisterProvider('fixture', @CreateFixtureFactory);
 end.

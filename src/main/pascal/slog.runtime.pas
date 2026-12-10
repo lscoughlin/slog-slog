@@ -29,7 +29,7 @@ type
     procedure Shutdown();
   end;
 
-  TConfiguredRuntime = class(TSlogRuntime)
+  TConfiguredLogFactory = class(TLogFactory)
   private
     FState: TRuntimeState;
     FLogger: TLogger;
@@ -37,7 +37,7 @@ type
     constructor Create(const Routes: TResolvedConfig; const Emitters: TLogEmitters;
       const Queues: TLogQueues; const Sinks: TLogSinks);
     destructor Destroy; override;
-    function Logger(): TLogger; override;
+    function Logger(const Name: string = ''): TLogger; override;
     function Dropped(const EmitterName: string): Int64; override;
     procedure Flush(); override;
     procedure Shutdown(); override;
@@ -53,10 +53,9 @@ type
     FState: TRuntimeState;
   protected
     function IsEnabled(Level: TLogLevel): Boolean; override;
-    function IsEnabledFor(Level: TLogLevel; const ScopeName: string): Boolean; override;
     procedure Emit(const Entry: TLogRecord); override;
   public
-    constructor Create(const State: TRuntimeState);
+    constructor Create(const AName: string; const State: TRuntimeState);
   end;
 
 procedure RequireSignal(const Event: TEvent);
@@ -272,19 +271,15 @@ begin
   end;
 end;
 
-constructor TConfiguredLogger.Create(const State: TRuntimeState);
+constructor TConfiguredLogger.Create(const AName: string; const State: TRuntimeState);
 begin
+  inherited Create(AName);
   FState := State;
 end;
 
 function TConfiguredLogger.IsEnabled(Level: TLogLevel): Boolean;
 begin
-  Result := FState.Admits(Level, '');
-end;
-
-function TConfiguredLogger.IsEnabledFor(Level: TLogLevel; const ScopeName: string): Boolean;
-begin
-  Result := FState.Admits(Level, ScopeName);
+  Result := FState.Admits(Level, Name);
 end;
 
 procedure TConfiguredLogger.Emit(const Entry: TLogRecord);
@@ -292,14 +287,14 @@ begin
   FState.Dispatch(Entry);
 end;
 
-constructor TConfiguredRuntime.Create(const Routes: TResolvedConfig; const Emitters: TLogEmitters;
+constructor TConfiguredLogFactory.Create(const Routes: TResolvedConfig; const Emitters: TLogEmitters;
   const Queues: TLogQueues; const Sinks: TLogSinks);
 begin
   FState := TRuntimeState.Create(Routes, Emitters, Queues, Sinks);
-  FLogger := TConfiguredLogger.Create(FState);
+  FLogger := TConfiguredLogger.Create('', FState);
 end;
 
-destructor TConfiguredRuntime.Destroy;
+destructor TConfiguredLogFactory.Destroy;
 begin
   if FState <> nil then
     try
@@ -310,22 +305,23 @@ begin
   inherited Destroy();
 end;
 
-function TConfiguredRuntime.Logger(): TLogger;
+function TConfiguredLogFactory.Logger(const Name: string): TLogger;
 begin
-  Result := FLogger;
+  if Name = '' then Result := FLogger
+  else Result := TConfiguredLogger.Create(Name, FState);
 end;
 
-function TConfiguredRuntime.Dropped(const EmitterName: string): Int64;
+function TConfiguredLogFactory.Dropped(const EmitterName: string): Int64;
 begin
   Result := FState.Dropped(EmitterName);
 end;
 
-procedure TConfiguredRuntime.Flush();
+procedure TConfiguredLogFactory.Flush();
 begin
   FState.Flush();
 end;
 
-procedure TConfiguredRuntime.Shutdown();
+procedure TConfiguredLogFactory.Shutdown();
 begin
   FState.Shutdown();
 end;

@@ -1,4 +1,4 @@
-(* Shared contracts for configuration callbacks, runtime operations and the
+(* Shared contracts for configuration callbacks and the
    emitters, layouts and sinks that deliver records. *)
 unit Slog.Contracts;
 
@@ -42,14 +42,6 @@ type
   end;
 
   TSlogConfigure = procedure(const Config: TSlogConfig);
-
-  TSlogRuntime = class
-  public
-    function Logger(): TLogger; virtual; abstract;
-    procedure Flush(); virtual; abstract;
-    procedure Shutdown(); virtual; abstract;
-    function Dropped(const EmitterName: string): Int64; virtual; abstract;
-  end;
 
 implementation
 end.

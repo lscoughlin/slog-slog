@@ -10,6 +10,7 @@ type
   TSlogAdmissionTests = class(TTestCase)
   published
     procedure TestScopeAdmission;
+    procedure TestTextLog;
     procedure TestFormattedLog;
     procedure TestNamedEmptyAndExit;
     procedure TestLegacyHook;
@@ -79,14 +80,15 @@ end;
 procedure TSlogAdmissionTests.TestScopeAdmission;
 var Logger: TAdmissionLogger; Scope: TLogging; Calls: Int; Context: TLogContext;
 begin
-  Logger := TAdmissionLogger.Create();
+  Logger := TAdmissionLogger.Create('');
   Calls := 0;
   Scope := Logger.At(llDebug);
   AssertEquals('unnamed checked once', 1, Logger.Checks);
   AssertEquals('unnamed key', '', Logger.CheckedScope);
   Scope.Log(function(): string begin Inc(Calls); Result := 'hidden'; end);
-  Scope := Logger.At(llError, 'muted');
-  AssertEquals('muted checked once', 2, Logger.Checks);
+  Logger := TAdmissionLogger.Create('muted');
+  Scope := Logger.At(llError);
+  AssertEquals('muted checked once', 1, Logger.Checks);
   AssertEquals('muted key', 'muted', Logger.CheckedScope);
   Scope.Enter(function(): string begin Inc(Calls); Result := 'hidden'; end);
   Scope.OnExit(function(): string begin Inc(Calls); Result := 'hidden'; end);
@@ -96,24 +98,38 @@ begin
 
   Context := Logger.Context();
   Context['trace'] := 'abc';
-  Scope := Logger.At(llDebug, 'compiler.parser');
-  AssertEquals('child checked once', 3, Logger.Checks);
+  Logger := TAdmissionLogger.Create('compiler.parser');
+  Scope := Logger.At(llDebug);
+  AssertEquals('child checked once', 1, Logger.Checks);
   AssertEquals('child key', 'compiler.parser', Logger.CheckedScope);
-  AssertEquals('entry', '>compiler.parser', Logger.Events);
-  AssertTrue('entry kind', Logger.Last.Kind = lkEnter);
-  AssertEquals('entry context', 'abc', Logger.Last.Context['trace']);
+  AssertEquals('selecting a route is silent', '', Logger.Events);
   Scope.Enter(function(): string begin Inc(Calls); Result := 'token'; end);
   AssertEquals('message supplier once', 1, Calls);
   AssertTrue('plain Enter is message', Logger.Last.Kind = lkMessage);
   AssertEquals('message context', 'abc', Logger.Last.Context['trace']);
   Scope := nil;
-  AssertEquals('no unregistered leave', '>compiler.parser=token', Logger.Events);
+  AssertEquals('no unregistered leave', '=token', Logger.Events);
+end;
+
+procedure TSlogAdmissionTests.TestTextLog;
+var Logger: TAdmissionLogger; Cause: Exception;
+begin
+  Logger := TAdmissionLogger.Create('');
+  Logger.At(llDebug).Log('hidden');
+  Logger.At(llInfo).Log('checkout');
+  AssertEquals('exactly one message', '=checkout', Logger.Events);
+  AssertTrue('ordinary message', Logger.Last.Kind = lkMessage);
+  AssertEquals('root scope', '', Logger.Last.ScopeName);
+  Cause := Exception.Create('declined');
+  Logger.At(llError).Log(Cause, '100% literal');
+  AssertEquals('verbatim text', '100% literal', Logger.Last.Text);
+  AssertTrue('same cause', Logger.Last.Exception = Cause);
 end;
 
 procedure TSlogAdmissionTests.TestFormattedLog;
 var Logger: TAdmissionLogger; Scope: TLogging; Cause: Exception;
 begin
-  Logger := TAdmissionLogger.Create();
+  Logger := TAdmissionLogger.Create('');
   Logger.At(llDebug).Log('hidden %s', ['detail']);
   AssertEquals('disabled handle is silent', '', Logger.Events);
 
@@ -130,31 +146,31 @@ end;
 procedure TSlogAdmissionTests.TestNamedEmptyAndExit;
 var Logger: TAdmissionLogger; Scope: TLogging; Calls: Int;
 begin
-  Logger := TAdmissionLogger.Create();
+  Logger := TAdmissionLogger.Create('');
   Calls := 0;
-  Scope := Logger.At(llInfo, '');
+  Scope := Logger.At(llInfo);
   AssertEquals('empty named checked once', 1, Logger.Checks);
-  AssertTrue('empty named entry', Logger.Last.Kind = lkEnter);
-  AssertEquals('empty named event', '>', Logger.Events);
+  AssertEquals('empty scope is silent', '', Logger.Events);
   Scope.OnExit(function(): string begin Inc(Calls); Result := 'done'; end);
   AssertEquals('exit lazy', 0, Calls);
   Scope := nil;
   AssertEquals('exit evaluated', 1, Calls);
-  AssertEquals('registered leave', '><done', Logger.Events);
+  AssertEquals('registered leave', '<done', Logger.Events);
 end;
 
 procedure TSlogAdmissionTests.TestLegacyHook;
 var Logger: TLegacyLogger; Scope: TLogging; Calls: Int;
 begin
-  Logger := TLegacyLogger.Create();
+  Logger := TLegacyLogger.Create('child');
   Calls := 0;
-  Scope := Logger.At(llDebug, 'child');
+  Scope := Logger.At(llDebug);
   Scope.Log(function(): string begin Inc(Calls); Result := 'hidden'; end);
   AssertEquals('legacy disabled checked once', 1, Logger.Checks);
   AssertEquals('legacy supplier skipped', 0, Calls);
-  Scope := Logger.At(llInfo, 'child');
+  Scope := Logger.At(llInfo);
   AssertEquals('legacy enabled checked once', 2, Logger.Checks);
-  AssertEquals('legacy entry', 1, Logger.Emissions);
+  AssertEquals('legacy handle creation is silent', 0, Logger.Emissions);
+  Scope.Log('child message');
   Scope := nil;
   AssertEquals('legacy no leave', 1, Logger.Emissions);
 end;

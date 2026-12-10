@@ -48,7 +48,7 @@ type
 
   TLifecycleThread = class(TThread)
   public
-    Runtime: TSlogRuntime;
+    Runtime: TLogFactory;
     Entered, FinishedCall: TEvent;
     Closing: Boolean;
     Failure: string;
@@ -121,7 +121,7 @@ var
   Sinks: TLogSinks;
   Recorder: TRecordingEmitter;
   Sink: TRecordingSink;
-  Runtime: TSlogRuntime;
+  Runtime: TLogFactory;
   Logger: TLogger;
   Scope: TLogging;
   Calls: Int;
@@ -132,11 +132,11 @@ begin
   Sink := TRecordingSink.Create();
   Emitters := [TFailEmitter.Create(), Recorder];
   Sinks := [Sink];
-  Runtime := TConfiguredRuntime.Create(Routes, Emitters, Queues, Sinks);
+  Runtime := TConfiguredLogFactory.Create(Routes, Emitters, Queues, Sinks);
   Logger := Runtime.Logger();
   Calls := 0;
   Logger.At(llDebug).Log(function(): string begin Inc(Calls); Result := 'hidden'; end);
-  Logger.At(llError, 'muted').Log(function(): string begin Inc(Calls); Result := 'hidden'; end);
+  Runtime.Logger('muted').At(llError).Log(function(): string begin Inc(Calls); Result := 'hidden'; end);
   AssertEquals('disabled suppliers', 0, Calls);
   try
     Logger.At(llInfo).Log(function(): string begin Inc(Calls); Result := 'record'; end);
@@ -165,7 +165,7 @@ var
   First, Second, Inner: TFixtureQueue;
   Trace: TQueueTrace;
   Sink: TRecordingSink;
-  Runtime: TSlogRuntime;
+  Runtime: TLogFactory;
   Failure: string;
 begin
   Routes := TFixtureRoutes.Create();
@@ -188,7 +188,7 @@ begin
   Sink := TRecordingSink.Create();
   Queues := [First, Second, Inner];
   Sinks := [Sink];
-  Runtime := TConfiguredRuntime.Create(Routes, Emitters, Queues, Sinks);
+  Runtime := TConfiguredLogFactory.Create(Routes, Emitters, Queues, Sinks);
   AssertEquals('overflow counts', 7, Int(Runtime.Dropped('inner')));
   try Runtime.Flush(); except on E: ESlogOutput do Failure := E.Message; end;
   AssertEquals('first fault on flush', 'worker fault: first', Failure);
@@ -212,7 +212,7 @@ var
   UpstreamOne, UpstreamTwo, Downstream: TLogQueue;
   Gate: TGateEmitter;
   Sink: TRecordingSink;
-  Runtime: TSlogRuntime;
+  Runtime: TLogFactory;
   Flusher, Closer: TLifecycleThread;
 begin
   Routes := TFixtureRoutes.Create();
@@ -230,7 +230,7 @@ begin
   Queues := [UpstreamOne, UpstreamTwo, Downstream];
   Emitters := [UpstreamOne, UpstreamTwo, Downstream];
   Sinks := [Sink];
-  Runtime := TConfiguredRuntime.Create(Routes, Emitters, Queues, Sinks);
+  Runtime := TConfiguredLogFactory.Create(Routes, Emitters, Queues, Sinks);
   Downstream.Start();
   UpstreamOne.Start();
   UpstreamTwo.Start();

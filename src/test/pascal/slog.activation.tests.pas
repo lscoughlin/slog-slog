@@ -122,7 +122,7 @@ begin
 end;
 
 procedure TSlogActivationTests.TestInvalidUnusedPattern;
-var Factory: TFixtureFactory; Runtime: TSlogRuntime; Failure: string;
+var Factory: TFixtureFactory; Runtime: TLogFactory; Failure: string;
 begin
   Factory := TFixtureFactory.Create();
   try Runtime := ActivateSlog(Fixture(True), Factory);
@@ -133,7 +133,7 @@ begin
 end;
 
 procedure TSlogActivationTests.TestFileOpenRollback;
-var Factory: TFixtureFactory; Runtime: TSlogRuntime; Plan: TResolvedConfig; Failure: string;
+var Factory: TFixtureFactory; Runtime: TLogFactory; Plan: TResolvedConfig; Failure: string;
 begin
   Plan := Fixture(False);
   Factory := TFixtureFactory.Create();
@@ -150,7 +150,7 @@ begin
 end;
 
 procedure TSlogActivationTests.TestWorkerStartRollback;
-var Factory: TFixtureFactory; Runtime: TSlogRuntime; Failure: string;
+var Factory: TFixtureFactory; Runtime: TLogFactory; Failure: string;
 begin
   Factory := TFixtureFactory.Create();
   Factory.FailWorker := True;

@@ -5,14 +5,14 @@ Use `Slog.Config` to connect loggers to console or file output. The backend requ
 
 == Use automatic startup
 
-Import `Slog.Log` or `Slog.Config` in the application and call `DefaultLogger()` from `Slog.Api`. The backend registers itself during unit initialization. A minimal application can log immediately.
+Import `Slog.Log` or `Slog.Config` in the application and call `DefaultLogger()` from `Slog.Api`. The backend calls `TLogFactory.RegisterProvider` during unit initialization. `TLogFactory.Current()` gives you the registered factory. `DefaultLogger(Name)` calls its `Logger(Name)` method. A minimal application can log immediately.
 
 [source,pascal]
 ----
 program DefaultDemo;
 uses Slog.Api, Slog.Log;
 begin
-  DefaultLogger().At(llInfo).Log(function(): string begin Result := 'ready'; end);
+  DefaultLogger('startup').At(llInfo).Log('ready');
 end.
 ----
 
@@ -34,7 +34,7 @@ SLOGGER_FILE=target/auto/slogger.toml ./target/default-demo
 (cd target/auto && unset SLOGGER_FILE && ../default-demo)
 ----
 
-Rolling paths are relative to the selected TOML file's directory. Supply a complete configuration for automatic startup. Use the explicit startup functions below for overlays that depend on application units registering configuration later. The default runtime drains on normal program exit.
+Rolling paths are relative to the selected TOML file's directory. Supply a complete configuration for automatic startup. Use the explicit startup functions below for overlays that depend on application units registering configuration later. The default factory drains on normal program exit.
 
 If another provider registered first, it keeps the default. Registration writes an error naming both providers to stderr and skips slog-slog configuration.
 
@@ -49,7 +49,7 @@ mkdir -p target/demo-config
 cp examples/slog.toml target/demo-config/
 ----
 
-Save this program as `target/demo.pas`. Set the request context before opening the named scope so its entry, message and leave all carry the trace ID.
+Save this program as `target/demo.pas`. Obtain a logger named for the parser and set the request context so its records carry the trace ID.
 
 [source,pascal]
 ----
@@ -58,22 +58,22 @@ program Demo;
 uses Slog.Api, Slog.Config;
 
 var
-  Runtime: TSlogRuntime;
+  Factory: TLogFactory;
   Logger: TLogger;
   Request: TLogContext;
   Scope: TLogging;
 begin
-  Runtime := StartSlogFromToml(ParamStr(1));
+  Factory := StartSlogFromToml(ParamStr(1));
   try
-    Logger := Runtime.Logger();
+    Logger := Factory.Logger('compiler.parser');
     Request := Logger.Context();
     Request['trace_id'] := 't-17';
-    Scope := Logger.At(llDebug, 'compiler.parser');
+    Scope := Logger.At(llDebug);
     Scope.OnExit(function(): string begin Result := 'finished'; end);
-    Scope.Log(function(): string begin Result := 'parsed'; end);
+    Scope.Log('parsed');
     Scope := nil;
   finally
-    Runtime.Shutdown();
+    Factory.Shutdown();
   end;
 end.
 ----
@@ -85,20 +85,19 @@ blaise --source target/demo.pas --unit-path src/main/pascal \
 ./target/demo target/demo-config/slog.toml
 ----
 
-The example writes three lines to standard error.
+The example writes two lines to standard error.
 
 [source,text]
 ----
-DEBUG compiler.parser t-17 compiler.parser
 DEBUG compiler.parser t-17 parsed
 DEBUG compiler.parser t-17 finished
 ----
 
-After shutdown, `target/demo-config/logs/compiler.jsonl` contains the same three events in order with kinds `enter`, `message` and `leave`. Each object has a timestamp and `context.trace_id`. Subsequent runs append records. For a single stderr destination with a fixed threshold, import `Slog.Log` and use `Logger := TConsoleLogger.Create(llInfo)`. This logger needs only the level and is ready to use immediately.
+After shutdown, `target/demo-config/logs/compiler.jsonl` contains the message and leave records in that order. Each object has a timestamp and `context.trace_id`. Subsequent runs append records. For a single stderr destination with a fixed threshold, import `Slog.Log` and use `Logger := TConsoleLogger.Create('app', llInfo)`. The constructor binds the logger name and its minimum level.
 
 == Select what gets logged
 
-Levels are `trace`, `debug`, `info`, `warn` and `error` in ascending severity. `Logger.At(Level)` checks the root route. `Logger.At(Level, ScopeName)` checks the named route and emits an entry on admission. Put expensive work inside `Log(function(): string ...)`. The supplier runs on the caller only if the handle was admitted. `OnExit` registers one leave supplier for the handle's last ARC release. Release scoped handles before shutdown to deliver their final records.
+Levels are `trace`, `debug`, `info`, `warn` and `error` in ascending severity. `Factory.Logger()` selects the root logger. `Factory.Logger('compiler.parser')` creates a logger for that route. `At(Level)` checks the level against the logger's name. Call `Log(Text)` to emit a message. Put expensive work inside `Log(function(): string ...)`. The supplier runs on the caller only if the handle was admitted. For values already computed, `Logger.At(llInfo).Log('message %s:%s', ['one', 2])` formats only on admission. Put a caught exception first, as in `Logger.At(llError).Log(E, 'checkout failed')`. `OnExit` registers one leave supplier for the handle's last ARC release. Release scoped handles before shutdown to deliver their final records.
 
 A complete configuration supplies `version = 1` and both `minimum` and `emitters` for `[root]`. Quote dotted scope names, as in `[scopes."compiler.parser"]`. Each scope inherits the nearest dotted ancestor's minimum and emitter list independently. A configured list replaces the inherited list and selects destinations in order. An empty list silences the scope and any descendants that inherit it. In the shipped example, root debug is silent, parser debug goes to stderr and the rolling file, and `build.progress` inherits the root level and goes to stdout. link:../examples/slog.toml[Example TOML]
 
@@ -114,18 +113,18 @@ Define each object in its named table, such as `[layouts.human]`, `[sinks.err]` 
 |sinks |console |Set `stream` to `stdout` or `stderr`. Shutdown leaves the standard streams open.
 |sinks |rolling_file |Supply `path`, positive `max_bytes` and `backups` of at least one. The sink creates missing parent directories and appends complete lines. Before a line would overflow a nonempty file, it rotates to a numbered archive such as `compiler.jsonl.000001`. An oversized line can occupy a file by itself.
 |emitters |writer |Supply `layout` and `sink` names. The writer formats each record and sends one line.
-|emitters |async |Supply `inner` emitter name, positive `capacity` in records, and `overflow`. Use `block` to wait for space or `drop_newest` to discard the incoming record on a full queue. Read the latter count with `Runtime.Dropped('background')`, substituting the name of a reachable queue.
+|emitters |async |Supply `inner` emitter name, positive `capacity` in records, and `overflow`. Use `block` to wait for space or `drop_newest` to discard the incoming record on a full queue. Read the latter count with `Factory.Dropped('background')`, substituting the name of a reachable queue.
 |===
 
 == Configure in code or override with a file
 
 A configuration unit defines a procedure taking `const C: TSlogConfig` and registers it in `initialization` with `RegisterSlogConfig('App.Logging', @Configure)`. Include that unit in the application's `uses` list. The callback names layouts, sinks and emitters and configures routes using `SetMinimum` and `SetEmitters`. Use the empty scope name for root. The sample configuration unit defines the same routes and destinations as the shipped TOML. link:../src/test/resources/slog/common/app.logging.pas[App.Logging]
 
-Call `StartSlog(BaseDirectory)` for code configuration alone. Relative file destinations resolve against that directory. Call `StartSlogFromToml(FileName)` to apply a file over all registered contributions or to load a complete standalone file. Relative destinations in the resulting configuration resolve against the TOML directory. A file definition replaces an entire named layout, sink or emitter. A scope overlay replaces only the fields it supplies. For example, a file with `version = 1` and just `minimum = "warn"` in the parser scope raises its threshold while preserving its configured outputs. link:../src/test/resources/slog/overlay/overlay.toml[Runnable overlay]
+Both explicit startup functions return an independent `TLogFactory`. Hold it for the lifetime of its loggers. Call `StartSlog(BaseDirectory)` for code configuration alone. Relative file destinations resolve against that directory. Call `StartSlogFromToml(FileName)` to apply a file over all registered contributions or to load a complete standalone file. Relative destinations in the resulting configuration resolve against the TOML directory. A file definition replaces an entire named layout, sink or emitter. A scope overlay replaces only the fields it supplies. For example, a file with `version = 1` and just `minimum = "warn"` in the parser scope raises its threshold while preserving its configured outputs. link:../src/test/resources/slog/overlay/overlay.toml[Runnable overlay]
 
 == Flush, stop and diagnose output
 
-Call `Runtime.Flush()` when the caller needs previously dispatched records drained through the queues and sinks while logging continues. Call `Runtime.Shutdown()` in a `finally` block to stop admission, drain and join workers, and close destinations. An explicit flush or shutdown reports asynchronous output failures. The destructor makes a best-effort shutdown and suppresses exceptions.
+Call `Factory.Flush()` when the caller needs previously dispatched records drained through the queues and sinks while logging continues. Call `Factory.Shutdown()` in a `finally` block to stop admission, drain and join workers, and close destinations. An explicit flush or shutdown reports asynchronous output failures. The destructor makes a best-effort shutdown and suppresses exceptions.
 
 A `TSlogConfigurationError` on startup can identify an unsupported version, unknown field, missing root setting, invalid token, unresolved name or emitter cycle. Check the indicated file, contributor or definition. A `TSlogOutputError` can report a failed file open, rotation, write or worker. Check the resolved directory and sink named in the error. A full `drop_newest` queue increments its drop count. A worker fault is reported separately as an output error.
 

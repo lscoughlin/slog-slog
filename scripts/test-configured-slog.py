@@ -72,15 +72,15 @@ def execute(mode, binary, root):
     except (ValueError, OSError) as exc:
         raise AssertionError(f'{mode} invalid JSON Lines: {exc}') from exc
     texts = [record['text'] for record in records]
-    expected = ['compiler.parser', 'parser-warn'] if mode == 'overlay' else [
-        'compiler.parser', 'parser-debug', 'parser-exit']
+    expected = ['parser-warn'] if mode == 'overlay' else [
+        'parser-debug', 'parser-exit']
     require(texts == expected, f'{mode} JSON event order: {texts}', result)
     for record in records:
         require(record['scope'] == 'compiler.parser', f'{mode} wrong scope: {record}')
         require(record.get('context', {}).get('trace_id') == 'trace-fixture', f'{mode} wrong context: {record}')
         require(bool(record.get('timestamp')), f'{mode} missing timestamp: {record}')
     for text in expected:
-        require(result.stderr.count(text) == 1 if text != 'compiler.parser' else True,
+        require(result.stderr.count(text) == 1,
                 mode + ' missing or duplicated text ' + text, result)
     if mode == 'overlay':
         require('parser-debug' not in result.stderr and 'parser-exit' not in result.stderr,

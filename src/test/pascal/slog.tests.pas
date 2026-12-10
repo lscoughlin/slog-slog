@@ -22,7 +22,7 @@ type
     procedure TestExceptionUnwind;
     procedure TestLeaveFailure;
     procedure TestSupplierFailure;
-    procedure TestEnterFailure;
+    procedure TestMessageFailure;
     procedure TestConsoleThreshold;
     procedure TestContextRestoration;
     procedure TestContextOutOfOrder;
@@ -40,7 +40,7 @@ type
   public
     Events: string;
     Last: TLogRecord;
-    FailEnter, FailLeave: Boolean;
+    FailMessage, FailLeave: Boolean;
     function IsEnabled(Level: TLogLevel): Boolean; override;
     procedure Emit(const Entry: TLogRecord); override;
   end;
@@ -58,14 +58,14 @@ begin
     lkEnter: Events := Events + '>' + Entry.Text;
     lkLeave: Events := Events + '<' + Entry.Text;
   end;
-  if ((Entry.Kind = lkEnter) and FailEnter) or ((Entry.Kind = lkLeave) and FailLeave) then
+  if ((Entry.Kind = lkMessage) and FailMessage) or ((Entry.Kind = lkLeave) and FailLeave) then
     raise Exception.Create('sink failed');
 end;
 
 procedure TSlogTests.TestEnterAlias;
 var Logger: TRecordingLogger; Scope: TLogging; Cause: Exception; Calls: Int;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Scope := Logger.At(llWarn);
   Cause := Exception.Create('reason');
   Calls := 0;
@@ -81,10 +81,11 @@ end;
 procedure TSlogTests.TestOptionalExit;
 var Logger: TRecordingLogger; Scope: TLogging; Calls: Int; Value: string;
 begin
-  Logger := TRecordingLogger.Create();
-  Scope := Logger.At(llInfo, 'plain');
+  Logger := TRecordingLogger.Create('');
+  Scope := Logger.At(llInfo);
+  Scope.Log('plain');
   Scope := nil;
-  AssertEquals('named scope without exit', '>plain', Logger.Events);
+  AssertEquals('message without exit', '=plain', Logger.Events);
 
   Calls := 0;
   Value := 'pending';
@@ -95,7 +96,7 @@ begin
   Value := 'done';
   Scope := nil;
   AssertEquals('one supplier evaluated', 1, Calls);
-  AssertEquals('final value at release', '>plain<done', Logger.Events);
+  AssertEquals('final value at release', '=plain<done', Logger.Events);
 end;
 
 procedure RaiseWithBrokenExit(const Logger: TLogger);
@@ -109,7 +110,7 @@ end;
 procedure TSlogTests.TestExitSupplierFailure;
 var Logger: TRecordingLogger; Caught: string;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   try
     RaiseWithBrokenExit(Logger);
   except
@@ -122,7 +123,7 @@ end;
 procedure TSlogTests.TestCapturedMessage;
 var Logger: TRecordingLogger; Calls: Int; Value: string;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Calls := 0;
   Value := 'parsed';
   Logger.At(llInfo).Log(function(): string
@@ -140,14 +141,15 @@ var
   Scope: TLogging;
   BeforeLog, AfterLog: TInstant;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('scan');
   BeforeLog := InstantNow();
-  Scope := Logger.At(llWarn, 'scan');
+  Scope := Logger.At(llWarn);
+  Scope.Log('scan');
   Scope.OnExit(function(): string begin Result := 'scan'; end);
-  AssertTrue('entry kind', Logger.Last.Kind = lkEnter);
-  AssertEquals('entry scope', 'scan', Logger.Last.ScopeName);
-  AssertEquals('entry text', 'scan', Logger.Last.Text);
-  AssertTrue('entry timestamp', Logger.Last.Timestamp.Nanoseconds >= BeforeLog.Nanoseconds);
+  AssertTrue('explicit message kind', Logger.Last.Kind = lkMessage);
+  AssertEquals('explicit message scope', 'scan', Logger.Last.ScopeName);
+  AssertEquals('explicit message text', 'scan', Logger.Last.Text);
+  AssertTrue('explicit message timestamp', Logger.Last.Timestamp.Nanoseconds >= BeforeLog.Nanoseconds);
   Scope.Log(function(): string begin Result := 'read token'; end);
   AssertTrue('message kind', Logger.Last.Kind = lkMessage);
   AssertTrue('message level', Logger.Last.Level = llWarn);
@@ -178,7 +180,7 @@ var
   Logger: TRecordingLogger;
   Saved: TLogRecord;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   LogFailure(Logger);
   Saved := Logger.Last;
   Logger.At(llInfo).Log(function(): string begin Result := 'recovered'; end);
@@ -192,9 +194,10 @@ end;
 procedure TSlogTests.TestDisabledScope;
 var Logger: TRecordingLogger; Scope: TLogging; Calls: Int;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Calls := 0;
-  Scope := Logger.At(llDebug, 'hidden');
+  Scope := Logger.At(llDebug);
+  Scope.Log('hidden');
   Scope.Enter(function(): string begin Inc(Calls); Result := 'hidden'; end);
   Scope.OnExit(function(): string begin Inc(Calls); Result := 'hidden'; end);
   Scope := nil;
@@ -205,15 +208,16 @@ end;
 procedure TSlogTests.TestLastReference;
 var Logger: TRecordingLogger; Scope, Alias: TLogging;
 begin
-  Logger := TRecordingLogger.Create();
-  Scope := Logger.At(llInfo, 'load');
+  Logger := TRecordingLogger.Create('');
+  Scope := Logger.At(llInfo);
+  Scope.Log('load');
   Scope.OnExit(function(): string begin Result := 'load'; end);
   Alias := Scope;
   Scope := nil;
-  AssertEquals('alias keeps scope open', '>load', Logger.Events);
+  AssertEquals('alias keeps scope open', '=load', Logger.Events);
   Alias.Log(function(): string begin Result := 'row'; end);
   Alias := nil;
-  AssertEquals('one leave', '>load=row<load', Logger.Events);
+  AssertEquals('one leave', '=load=row<load', Logger.Events);
 end;
 
 var
@@ -235,28 +239,31 @@ procedure TSlogTests.TestHandleOwnsLogger;
 var Logger: TLogger; Scope: TLogging;
 begin
   LifetimeEvents := '';
-  Logger := TLifetimeLogger.Create();
-  Scope := Logger.At(llInfo, 'scope');
+  Logger := TLifetimeLogger.Create('');
+  Scope := Logger.At(llInfo);
+  Scope.Log('scope');
   Scope.OnExit(function(): string begin Result := 'scope'; end);
   Logger := nil;
   AssertEquals('logger retained', '', LifetimeEvents);
   Scope.Log(function(): string begin Result := 'still here'; end);
   Scope := nil;
-  AssertEquals('logger released after leave', '>scope=still here<scope', LifetimeEvents);
+  AssertEquals('logger released after leave', '=scope=still here<scope', LifetimeEvents);
   LifetimeEvents := '';
 end;
 
 procedure Inner(const Logger: TLogger);
 var Scope: TLogging;
 begin
-  Scope := Logger.At(llInfo, 'inner');
+  Scope := Logger.At(llInfo);
+  Scope.Log('inner');
   Scope.OnExit(function(): string begin Result := 'inner'; end);
 end;
 
 procedure Outer(const Logger: TLogger);
 var Scope: TLogging;
 begin
-  Scope := Logger.At(llInfo, 'outer');
+  Scope := Logger.At(llInfo);
+  Scope.Log('outer');
   Scope.OnExit(function(): string begin Result := 'outer'; end);
   Inner(Logger);
   Exit;
@@ -265,15 +272,16 @@ end;
 procedure TSlogTests.TestNestedReturn;
 var Logger: TRecordingLogger;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Outer(Logger);
-  AssertEquals('nested scopes', '>outer>inner<inner<outer', Logger.Events);
+  AssertEquals('nested scopes', '=outer=inner<inner<outer', Logger.Events);
 end;
 
 procedure FailingWork(const Logger: TLogger);
 var Scope: TLogging;
 begin
-  Scope := Logger.At(llInfo, 'work');
+  Scope := Logger.At(llInfo);
+  Scope.Log('work');
   Scope.OnExit(function(): string begin Result := 'work'; end);
   raise Exception.Create('work failed');
 end;
@@ -281,20 +289,20 @@ end;
 procedure TSlogTests.TestExceptionUnwind;
 var Logger: TRecordingLogger; Caught: string;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   try
     FailingWork(Logger);
   except
     on E: Exception do Caught := E.Message;
   end;
   AssertEquals('exception', 'work failed', Caught);
-  AssertEquals('unwound', '>work<work', Logger.Events);
+  AssertEquals('unwound', '=work<work', Logger.Events);
 end;
 
 procedure TSlogTests.TestLeaveFailure;
 var Logger: TRecordingLogger; Caught: string;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Logger.FailLeave := True;
   try
     FailingWork(Logger);
@@ -302,13 +310,13 @@ begin
     on E: Exception do Caught := E.Message;
   end;
   AssertEquals('original exception', 'work failed', Caught);
-  AssertEquals('attempted once', '>work<work', Logger.Events);
+  AssertEquals('attempted once', '=work<work', Logger.Events);
 end;
 
 procedure TSlogTests.TestSupplierFailure;
 var Logger: TRecordingLogger; Caught: string;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   try
     Logger.At(llInfo).Log(function(): string begin raise Exception.Create('supplier failed'); end);
   except
@@ -318,24 +326,24 @@ begin
   AssertEquals('no partial message', '', Logger.Events);
 end;
 
-procedure TSlogTests.TestEnterFailure;
-var Logger: TRecordingLogger; Scope: TLogging; Caught: string;
+procedure TSlogTests.TestMessageFailure;
+var Logger: TRecordingLogger; Caught: string;
 begin
-  Logger := TRecordingLogger.Create();
-  Logger.FailEnter := True;
+  Logger := TRecordingLogger.Create('');
+  Logger.FailMessage := True;
   try
-    Scope := Logger.At(llInfo, 'open');
+    Logger.At(llInfo).Log('open');
   except
     on E: Exception do Caught := E.Message;
   end;
-  AssertEquals('enter exception', 'sink failed', Caught);
-  AssertEquals('failed entry has no leave', '>open', Logger.Events);
+  AssertEquals('message exception', 'sink failed', Caught);
+  AssertEquals('failed message has no leave', '=open', Logger.Events);
 end;
 
 procedure TSlogTests.TestConsoleThreshold;
 var Logger: TLogger; Calls: Int;
 begin
-  Logger := TConsoleLogger.Create(llWarn);
+  Logger := TConsoleLogger.Create('console', llWarn);
   Calls := 0;
   Logger.At(llInfo).Log(function(): string begin Inc(Calls); Result := 'hidden'; end);
   AssertEquals('below threshold', 0, Calls);
@@ -351,12 +359,13 @@ var
   Saved: TLogRecord;
   Value: string;
 begin
-  Logger := TRecordingLogger.Create();
-  Request := TConsoleLogger.Create(llWarn).Context();
+  Logger := TRecordingLogger.Create('');
+  Request := TConsoleLogger.Create('console', llWarn).Context();
   Request['trace_id'] := 'trace-a';
-  Scope := Logger.At(llInfo, 'parse');
+  Scope := Logger.At(llInfo);
+  Scope.Log('parse');
   Scope.OnExit(function(): string begin Result := 'parse'; end);
-  AssertEquals('entry on another logger', 'trace-a', Logger.Last.Context['trace_id']);
+  AssertEquals('message on another logger', 'trace-a', Logger.Last.Context['trace_id']);
   Span := Logger.Context();
   Span['trace_id'] := 'trace-b';
   Span['span_id'] := '';
@@ -380,7 +389,7 @@ var
   First, Second, Alias: TLogContext;
   Value: string;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   First := Logger.Context();
   First['id'] := 'first';
   First['outer'] := 'outer only';
@@ -413,7 +422,7 @@ var
   Request: TLogContext;
   Caught: string;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Request := Logger.Context();
   Request['id'] := 'request';
   try
@@ -438,7 +447,7 @@ var
   Logger: TRecordingLogger;
   WorkerContext: TLogContext;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Logger.At(llInfo).Log(function(): string begin Result := 'start'; end);
   Before := Logger.Last.Context['trace_id'];
   WorkerContext := Logger.Context();
@@ -454,7 +463,7 @@ var
   Request: TLogContext;
   Worker: TContextThread;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Request := Logger.Context();
   Request['trace_id'] := 'parent';
   Worker := TContextThread.Create(True);
@@ -481,7 +490,7 @@ var
   Context: TLogContext;
 begin
   Probe := TFibreContextProbe(Arg);
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Logger.At(llInfo).Log(function(): string begin Result := 'before'; end);
   Probe.Before := Logger.Last.Context['trace_id'];
   Context := Logger.Context();
@@ -498,7 +507,7 @@ var
   First, Second: TFibreContextProbe;
   FirstTask, SecondTask: TFiberTask;
 begin
-  Logger := TRecordingLogger.Create();
+  Logger := TRecordingLogger.Create('');
   Root := Logger.Context();
   Root['trace_id'] := 'root';
   First := TFibreContextProbe.Create();

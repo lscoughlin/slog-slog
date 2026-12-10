@@ -4,7 +4,7 @@ unit Slog.Start;
 
 interface
 
-uses Slog.Contracts, Slog.Model;
+uses Slog.Api, Slog.Contracts, Slog.Model;
 
 type
   TActivationFactory = class
@@ -13,8 +13,8 @@ type
     function CreateAsync(const Spec: TEmitterSpec; const Inner: TLogEmitter): TLogQueue; virtual;
   end;
 
-function ActivateSlog(const Plan: TResolvedConfig; const Factory: TActivationFactory): TSlogRuntime;
-function BuildRuntime(const BaseDirectory, FileName: string): TSlogRuntime;
+function ActivateSlog(const Plan: TResolvedConfig; const Factory: TActivationFactory): TLogFactory;
+function BuildLogFactory(const BaseDirectory, FileName: string): TLogFactory;
 
 implementation
 
@@ -31,7 +31,7 @@ begin
   Result := TAsyncLogEmitter.Create(Inner, Spec.Capacity, Spec.Overflow);
 end;
 
-function ActivateSlog(const Plan: TResolvedConfig; const Factory: TActivationFactory): TSlogRuntime;
+function ActivateSlog(const Plan: TResolvedConfig; const Factory: TActivationFactory): TLogFactory;
 var
   Definitions: TSlogLayer;
   Layouts: array of TLogLayout;
@@ -99,7 +99,7 @@ begin
           end;
       end;
     end;
-    Result := TConfiguredRuntime.Create(Plan, Emitters, Queues, Sinks);
+    Result := TConfiguredLogFactory.Create(Plan, Emitters, Queues, Sinks);
   except
     on E: Exception do
     begin
@@ -114,7 +114,7 @@ begin
   end;
 end;
 
-function BuildRuntime(const BaseDirectory, FileName: string): TSlogRuntime;
+function BuildLogFactory(const BaseDirectory, FileName: string): TLogFactory;
 var
   Code: TSlogLayers;
   Overlay: TSlogLayer;
